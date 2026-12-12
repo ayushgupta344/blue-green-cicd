@@ -21,6 +21,9 @@ test("Application information should be available", async () => {
   assert.equal(response.status, 200);
   assert.equal(data.application, "DeployVision");
   assert.equal(data.status, "running");
+  assert.ok(data.version);
+  assert.ok(data.environment);
+  assert.ok(data.hostname);
 });
 
 test("Health endpoint should return healthy", async () => {
@@ -30,6 +33,25 @@ test("Health endpoint should return healthy", async () => {
 
   assert.equal(response.status, 200);
   assert.equal(data.status, "healthy");
+});
+
+test("Health endpoint should return 503 when APP_HEALTH_FAIL is true", async () => {
+  const previous = process.env.APP_HEALTH_FAIL;
+  process.env.APP_HEALTH_FAIL = "true";
+
+  try {
+    const response = await fetch(`${baseUrl()}/health`);
+    const data = await response.json();
+
+    assert.equal(response.status, 503);
+    assert.equal(data.status, "unhealthy");
+  } finally {
+    if (previous === undefined) {
+      delete process.env.APP_HEALTH_FAIL;
+    } else {
+      process.env.APP_HEALTH_FAIL = previous;
+    }
+  }
 });
 
 test("Readiness endpoint should return ready", async () => {

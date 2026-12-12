@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+exec > >(tee /var/log/user-data.log | logger -t user-data -s 2>/dev/console) 2>&1
+
+echo "Bootstrapping DeployVision EC2 instance..."
+
+dnf update -y
+dnf install -y ruby wget jq amazon-cloudwatch-agent
+
+# Install Node.js 22 LTS
+curl -fsSL https://rpm.nodesource.com/setup_22.x | bash -
+dnf install -y nodejs
+node -v
+npm -v
+
+mkdir -p /opt/deployvision/app /etc/deployvision /var/log/deployvision
+
+cat <<EOF > /etc/deployvision/infra.env
+AWS_REGION=${aws_region}
+ALB_LISTENER_ARN=${alb_listener_arn}
+BLUE_TG_ARN=${blue_target_group_arn}
+GREEN_TG_ARN=${green_target_group_arn}
+EOF
+
+# Configure CloudWatch Agent for application, deployment, and CodeDeploy agent logs
+cat <<EOF > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+{
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          {
+            "file_path": "/var/log/deployvision/app.log",
+            "log_group_name": "${app_log_group_name}",
+            "log_stream_name": "{instance_id}/app",
+            "retention_in_days": 14
+          },
+          {
+            "file_path": "/var/log/deployvision/deploy.log",
+            "log_group_name": "${app_log_group_name}",
+            "log_stream_name": "{instance_id}/deploy",
+            "retention_in_days": 14
+          },
+          {
+            "file_path": "/var/log/codedeploy-agent/codedeploy-agent.log",
+            "log_group_name": "${app_log_group_name}",
+            "log_stream_name": "{instance_id}/codedeploy-agent",
+            "retention_in_days": 14
+          }
+        ]
+      }
+    }
+  }
+}
+EOF
+
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+  -a fetch-config \
+  -m ec2 \
+  -s \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+
+# Bootstrap an initial healthy BLUE v1.0.0 baseline service if no CodeDeploy revision is installed yet.
+if [ ! -f /opt/deployvision/app/server.js ]; then
+  cat <<'EOF' > /opt/deployvision/app/server.js
+const http = require("http");
+const os = require("os");
+
+const PORT = process.env.PORT || 3000;
+const APP_VERSION = process.env.APP_VERSION || "1.0.0";
+const DEPLOYMENT_COLOR = process.env.DEPLOYMENT_COLOR || "BLUE";
+const COMMIT_SHA = process.env.COMMIT_SHA || "bootstrap";
+const DEPLOYED_AT = process.env.DEPLOYED_AT || new Date().toISOString();
+
+const server = http.createServer((req, res) => {
+  if (req.url === "/health") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify({ status: "healthy", application: "DeployVision", version: APP_VERSION, environment: DEPLOYMENT_COLOR }));
+  }
+  if (req.url === "/ready") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify({ status: "ready", application: "DeployVision" }));
+  }
+  if (req.url === "/api/info") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify({
+      application: "DeployVision",
+      version: APP_VERSION,
+      environment: DEPLOYMENT_COLOR,
+      commit: COMMIT_SHA,
+      deployedAt: DEPLOYED_AT,
+      hostname: os.hostname(),
+      status: "running"
+    }));
+  }
+  res.writeHead(200, { "Content-Type": "text/html" });
+  res.end('<!DOCTYPE html><html><body style="font-family:Arial;background:#0b1120;color:#f8fafc;padding:40px"><h1>DeployVision (' + DEPLOYMENT_COLOR + ')</h1><p>Version: ' + APP_VERSION + '</p><p>Host: ' + os.hostname() + '</p><p>Status: HEALTHY (Initial Baseline)</p></body></html>');
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log("DeployVision bootstrap listening on port " + PORT);
+});
+EOF
+
+  cat <<EOF > /etc/deployvision/app.env
+PORT=3000
+APP_VERSION=1.0.0
+DEPLOYMENT_COLOR=BLUE
+COMMIT_SHA=bootstrap
+DEPLOYED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+EOF
+
+  NODE_BIN=$(command -v node)
+  cat <<EOF > /etc/systemd/system/deployvision.service
+[Unit]
+Description=DeployVision Node.js Application
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/deployvision/app
+EnvironmentFile=-/etc/deployvision/app.env
+ExecStart=$${NODE_BIN} /opt/deployvision/app/server.js
+Restart=always
+RestartSec=5
+StandardOutput=append:/var/log/deployvision/app.log
+StandardError=append:/var/log/deployvision/app.log
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  systemctl daemon-reload
+  systemctl enable --now deployvision.service
+fi
+
+# Install and start CodeDeploy Agent LAST to avoid race conditions with CodeDeploy hooks.
+cd /tmp
+wget -q "https://aws-codedeploy-${aws_region}.s3.${aws_region}.amazonaws.com/latest/install"
+chmod +x ./install
+./install auto
+systemctl enable --now codedeploy-agent
+
+echo "DeployVision EC2 bootstrap complete."

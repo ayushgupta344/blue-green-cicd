@@ -1,5 +1,6 @@
 require("dotenv").config();
 const express = require("express");
+const os = require("os");
 const path = require("path");
 
 const app = express();
@@ -17,6 +18,18 @@ const DEPLOYED_AT = process.env.DEPLOYED_AT || new Date().toISOString();
 // Middleware
 app.use(express.json());
 
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on("finish", () => {
+    if (req.path !== "/health" || res.statusCode >= 400) {
+      console.log(
+        `[${new Date().toISOString()}] ${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - start}ms`
+      );
+    }
+  });
+  next();
+});
+
 app.use(express.static(path.join(__dirname, "public")));
 
 // Application information
@@ -27,6 +40,7 @@ app.get("/api/info", (req, res) => {
     environment: DEPLOYMENT_COLOR,
     commit: COMMIT_SHA,
     deployedAt: DEPLOYED_AT,
+    hostname: os.hostname(),
     status: "running",
   });
 });
@@ -43,6 +57,8 @@ app.get("/health", (req, res) => {
   res.status(200).json({
     status: "healthy",
     application: "DeployVision",
+    version: APP_VERSION,
+    environment: DEPLOYMENT_COLOR,
   });
 });
 

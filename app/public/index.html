@@ -72,6 +72,11 @@
       </div>
 
       <div class="detail-row">
+        <span>Instance Host</span>
+        <strong id="hostname">--</strong>
+      </div>
+
+      <div class="detail-row">
         <span>Deployment Time</span>
         <strong id="deployed-at">--</strong>
       </div>
@@ -103,8 +108,20 @@
 
         const health = await healthResponse.json();
 
+        const envName = (info.environment || "BLUE").toUpperCase();
+        const isGreen = envName === "GREEN";
+
+        const statusCard = document.querySelector(".status-card");
+        const brandIcon = document.querySelector(".brand-icon");
+        if (statusCard) {
+          statusCard.classList.toggle("green", isGreen);
+        }
+        if (brandIcon) {
+          brandIcon.classList.toggle("green", isGreen);
+        }
+
         document.getElementById("environment").textContent =
-          info.environment;
+          envName;
 
         document.getElementById("version").textContent =
           "Version " + info.version;
@@ -113,10 +130,13 @@
           info.version;
 
         document.getElementById("environment-metric").textContent =
-          info.environment;
+          envName;
 
         document.getElementById("commit").textContent =
           info.commit;
+
+        document.getElementById("hostname").textContent =
+          info.hostname || "--";
 
         document.getElementById("deployed-at").textContent =
           new Date(info.deployedAt).toLocaleString();
