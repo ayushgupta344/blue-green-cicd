@@ -1,0 +1,63 @@
+version: 0.2
+
+phases:
+  install:
+    runtime-versions:
+      nodejs: 22
+    commands:
+      - echo "Node.js version:" && node -v
+      - echo "npm version:" && npm -v
+
+  pre_build:
+    commands:
+      - echo "Installing application dependencies in app/..."
+      - cd app
+      - npm ci
+
+  build:
+    commands:
+      - echo "Running automated unit tests..."
+      - npm test
+      - cd ..
+      - echo "Packaging deployment bundle without node_modules..."
+      - rm -rf dist
+      - mkdir -p dist/app dist/scripts
+      - cp app/server.js app/package.json app/package-lock.json app/.env.example dist/app/
+      - cp -r app/public dist/app/
+      - cp appspec.yml dist/
+      - cp scripts/*.sh dist/scripts/
+      - sed -i 's/\r$//' dist/appspec.yml dist/scripts/*.sh
+      - chmod +x dist/scripts/*.sh
+      - |
+        APP_VERSION=$(node -e "console.log(require('./app/package.json').version)")
+        FULL_SHA="${CODEBUILD_RESOLVED_SOURCE_VERSION:-local}"
+        SHORT_SHA=$(printf "%.8s" "$FULL_SHA")
+        BUILT_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+        cat <<EOF > dist/app/build-metadata.env
+        APP_VERSION=${APP_VERSION}
+        COMMIT_SHA=${SHORT_SHA}
+        BUILD_ID=${CODEBUILD_BUILD_ID:-local-build}
+        BUILT_AT=${BUILT_AT}
+        EOF
+        echo "Generated build-metadata.env:"
+        cat dist/app/build-metadata.env
+
+  post_build:
+    commands:
+      - |
+        if [ -n "${ARTIFACT_BUCKET:-}" ]; then
+          APP_VERSION=$(node -e "console.log(require('./app/package.json').version)")
+          SHORT_SHA=$(printf "%.8s" "${CODEBUILD_RESOLVED_SOURCE_VERSION:-local}")
+          ARCHIVE_NAME="deployvision-${APP_VERSION}-${SHORT_SHA}.zip"
+          (cd dist && zip -rq "../${ARCHIVE_NAME}" .)
+          aws s3 cp "${ARCHIVE_NAME}" "s3://${ARTIFACT_BUCKET}/releases/${ARCHIVE_NAME}"
+          echo "Uploaded versioned release archive to s3://${ARTIFACT_BUCKET}/releases/${ARCHIVE_NAME}"
+        fi
+      - echo "Verifying artifact contents (must exclude node_modules):"
+      - find dist -maxdepth 3 | sort
+
+artifacts:
+  base-directory: dist
+  files:
+    - '**/*'
+  discard-paths: no

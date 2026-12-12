@@ -35,6 +35,10 @@ body {
   border-radius: 10px;
 }
 
+.brand-icon.green {
+  background: #16a34a;
+}
+
 .live-indicator {
   color: #4ade80;
   font-size: 12px;
@@ -77,6 +81,16 @@ h1 {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 25px;
+}
+
+.status-card.green {
+  background: linear-gradient(120deg, #14532d, #0d3320);
+  border-color: #22c55e;
+}
+
+.status-card.green .label,
+.status-card.green p {
+  color: #bbf7d0;
 }
 
 .label {
