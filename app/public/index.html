@@ -1,0 +1,148 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DeployVision | Deployment Dashboard</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+
+<body>
+
+  <header class="navbar">
+    <div class="brand">
+      <span class="brand-icon">D</span>
+      <span>DeployVision</span>
+    </div>
+    <span class="live-indicator">● SYSTEM ONLINE</span>
+  </header>
+
+  <main class="container">
+
+    <section class="hero">
+      <p class="eyebrow">DEVOPS CONTROL CENTER</p>
+      <h1>Deployment Overview</h1>
+      <p class="subtitle">
+        Monitor application health, deployment versions
+        and infrastructure release status.
+      </p>
+    </section>
+
+    <section class="status-card">
+
+      <div>
+        <p class="label">CURRENT DEPLOYMENT</p>
+        <h2 id="environment">Loading...</h2>
+        <p id="version">Loading version...</p>
+      </div>
+
+      <div class="status-badge" id="status">
+        CHECKING
+      </div>
+
+    </section>
+
+    <section class="metrics">
+
+      <div class="metric-card">
+        <p>Application</p>
+        <h3>DeployVision</h3>
+      </div>
+
+      <div class="metric-card">
+        <p>Application Version</p>
+        <h3 id="version-metric">--</h3>
+      </div>
+
+      <div class="metric-card">
+        <p>Environment</p>
+        <h3 id="environment-metric">--</h3>
+      </div>
+
+    </section>
+
+    <section class="details-card">
+
+      <h2>Deployment Information</h2>
+
+      <div class="detail-row">
+        <span>Git Commit</span>
+        <strong id="commit">--</strong>
+      </div>
+
+      <div class="detail-row">
+        <span>Deployment Time</span>
+        <strong id="deployed-at">--</strong>
+      </div>
+
+      <div class="detail-row">
+        <span>Health Status</span>
+        <strong id="health">Checking...</strong>
+      </div>
+
+    </section>
+
+    <footer>
+      <p>DeployVision · Automated Blue-Green CI/CD Platform</p>
+      <p>Powered by AWS | Built with Node.js and Express</p>
+    </footer>
+
+  </main>
+
+  <script>
+    async function loadDashboard() {
+      try {
+        const [infoResponse, healthResponse] =
+          await Promise.all([
+            fetch("/api/info"),
+            fetch("/health")
+          ]);
+
+        const info = await infoResponse.json();
+
+        const health = await healthResponse.json();
+
+        document.getElementById("environment").textContent =
+          info.environment;
+
+        document.getElementById("version").textContent =
+          "Version " + info.version;
+
+        document.getElementById("version-metric").textContent =
+          info.version;
+
+        document.getElementById("environment-metric").textContent =
+          info.environment;
+
+        document.getElementById("commit").textContent =
+          info.commit;
+
+        document.getElementById("deployed-at").textContent =
+          new Date(info.deployedAt).toLocaleString();
+
+        document.getElementById("health").textContent =
+          health.status.toUpperCase();
+
+        const status = document.getElementById("status");
+
+        status.textContent =
+          health.status === "healthy" ? "HEALTHY" : "UNHEALTHY";
+
+        status.className =
+          "status-badge " +
+          (health.status === "healthy" ? "healthy" : "unhealthy");
+
+      } catch (error) {
+        document.getElementById("status").textContent =
+          "CONNECTION ERROR";
+      }
+    }
+
+    loadDashboard();
+
+    setInterval(loadDashboard, 10000);
+  </script>
+
+</body>
+</html>

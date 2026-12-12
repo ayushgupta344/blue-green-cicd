@@ -1,0 +1,18 @@
+{
+  "name": "deployvision",
+  "version": "1.0.0",
+  "description": "Production-style web application for demonstrating AWS Blue-Green CI/CD deployments",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.1.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
