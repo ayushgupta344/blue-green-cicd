@@ -1,192 +1,157 @@
-# DeployVision — Production-Style Blue-Green CI/CD Platform on AWS
+# DeployVision — AWS Blue-Green CI/CD Platform
 
-## Abstract
+DeployVision is an infrastructure-as-code project that demonstrates an automated delivery workflow for a Node.js application on AWS. It combines GitHub, AWS CodePipeline, CodeBuild, CodeDeploy, Amazon S3, an Application Load Balancer (ALB), EC2 Auto Scaling Groups, and Terraform.
 
-**DeployVision** is a production-style automated Continuous Integration and Continuous Deployment (CI/CD) platform built on Amazon Web Services (AWS) using Terraform, GitHub, AWS CodeConnections, AWS CodePipeline, AWS CodeBuild, Amazon S3, AWS CodeDeploy, Application Load Balancer (ALB), and EC2 Auto Scaling Groups. It automates testing, artifact packaging, human-gated release approvals, and zero-downtime Blue-Green infrastructure deployments with automatic and manual rollback capabilities.
+The pipeline validates application changes, packages a deployment artifact, pauses for manual production approval, and then deploys the release to EC2. The deployment configuration uses replacement instances and ALB traffic routing to support a Blue-Green release workflow.
 
----
+## Project overview
 
-## Problem Statement
+Traditional in-place deployments update the servers that are already serving users. This can introduce downtime and make recovery from a faulty release harder. DeployVision separates build and deployment stages and uses a replacement fleet so that a release can be validated before production traffic is moved.
 
-Traditional manual or in-place server deployments expose production workloads to:
-- **Service Downtime:** Stopping and updating an application on the same live server interrupts active users.
-- **Broken Releases Reaching Users:** Pushing untested code directly to servers causes runtime failures and outages.
-- **High-Risk Rollbacks:** Reverting an in-place upgrade often leaves partial dependencies or stale processes behind.
-- **Configuration Drift:** Manually provisioning cloud servers and load balancers leads to inconsistent, unreproducible environments.
+### Key capabilities
 
----
+- **Infrastructure as Code:** Terraform modules define the AWS networking, security, compute, pipeline, deployment, artifact, and observability resources.
+- **Continuous integration:** CodeBuild installs locked Node.js dependencies with `npm ci` and runs the automated test suite with `npm test`.
+- **Artifact packaging:** The build produces a deployment bundle for CodeDeploy and can publish a versioned ZIP archive to Amazon S3.
+- **Release governance:** CodePipeline includes a manual approval stage before production deployment.
+- **Blue-Green delivery:** CodeDeploy provisions replacement EC2 instances, runs deployment lifecycle hooks, validates application health, and coordinates ALB traffic routing.
+- **Application health endpoints:** The service exposes `/health`, `/ready`, and `/api/info` for health, readiness, and release metadata.
+- **Operations and security:** The infrastructure includes IAM roles, security groups, private application subnets, and CloudWatch integration.
 
-## Objectives
-
-1. Enforce a clean Git branching workflow (`feature/*` → `develop` → `main`) with pull requests and code reviews.
-2. Automate dependency installation, unit testing (`npm test`), and versioned artifact creation in AWS CodeBuild.
-3. Store immutable, encrypted, versioned deployment packages in Amazon S3.
-4. Gate production releases with a mandatory Manual Approval stage in AWS CodePipeline.
-5. Execute genuine AWS CodeDeploy EC2 Blue-Green deployments using Auto Scaling replacement fleets and ALB Target Group pair traffic switching.
-6. Secure EC2 instances inside private subnets with IMDSv2, least-privilege IAM roles, no public SSH, and AWS Systems Manager Session Manager access.
-7. Provide observability through Amazon CloudWatch Logs and Alarms, and stay within a ~$100 student project budget.
-
----
-
-## Architecture Diagram
+## Architecture
 
 ```mermaid
-flowchart TB
-    Dev["Developer (VS Code / PowerShell)"] -->|Push feature/* -> PR -> develop -> main| GH["GitHub Repository<br/>ayushgupta344/blue-green-cicd"]
-    GH -->|AWS CodeConnections| CP["AWS CodePipeline<br/>(Source -> Build -> Approval -> Deploy)"]
-    CP -->|SourceArtifact| CB["AWS CodeBuild<br/>npm ci + npm test + package"]
-    CB -->|CloudWatch Logs| CW["Amazon CloudWatch<br/>Logs & Alarms"]
-    CB -->|Versioned Release ZIP| S3["Amazon S3 Artifact Bucket<br/>(AES256 + Versioning + Public Block)"]
-    CP -->|BuildArtifact| MA["Manual Approval Gate<br/>(Human Review + SNS Notification)"]
-    MA -->|Approved| CD["AWS CodeDeploy<br/>(EC2 Blue/Green Deployment Group)"]
-
-    subgraph VPC["Amazon VPC (10.20.0.0/16 - ap-south-1)"]
-        subgraph Pub["Public Subnets (ap-south-1a, ap-south-1b)"]
-            IGW["Internet Gateway"]
-            NAT["2x NAT Gateways"]
-            ALB["Application Load Balancer (HTTP :80)"]
-        end
-        subgraph Priv["Private Subnets (ap-south-1a, ap-south-1b)"]
-            BTG["Blue Target Group (:3000)"]
-            GTG["Green Target Group (:3000)"]
-            ASG_B["BLUE EC2 Fleet (ASG)<br/>AL2023 + Node 22 + systemd"]
-            ASG_G["GREEN Replacement EC2 Fleet (ASG)<br/>Provisioned by CodeDeploy"]
-        end
-    end
-
-    Users["End Users / Browser"] --> IGW --> ALB
-    ALB -->|Active Listener Rule| BTG --> ASG_B
-    ALB -.->|Traffic Switched After /health 200| GTG -.-> ASG_G
-    CD -->|Provision + Hooks + Switch Traffic| ASG_G
-    CD -->|Switch Listener| ALB
-    ASG_B -->|Outbound npm/S3/SSM| NAT --> IGW
-    ASG_G -->|Outbound npm/S3/SSM| NAT --> IGW
-    ASG_B -->|App & Deploy Logs| CW
-    ASG_G -->|App & Deploy Logs| CW
+flowchart LR
+    Dev[Developer] --> Git[GitHub repository]
+    Git --> Conn[AWS CodeConnections]
+    Conn --> Pipe[AWS CodePipeline]
+    Pipe --> Build[AWS CodeBuild]
+    Build --> Tests[npm ci + npm test]
+    Tests --> Artifact[Build artifact]
+    Artifact --> S3[Amazon S3]
+    Pipe --> Approval[Manual approval]
+    Approval --> Deploy[AWS CodeDeploy]
+    Deploy --> Green[Replacement EC2 fleet]
+    Green --> Health[Application health validation]
+    Health --> ALB[Application Load Balancer]
+    ALB --> Users[Users]
+    TF[Terraform] -. provisions .-> Pipe
+    TF -. provisions .-> S3
+    TF -. provisions .-> Deploy
+    TF -. provisions .-> ALB
 ```
 
----
+### Release flow
 
-## Technology Stack & AWS Services
+1. A change is pushed to the configured GitHub production branch.
+2. CodePipeline retrieves the source revision through AWS CodeConnections.
+3. CodeBuild runs `npm ci` and `npm test`, then creates the deployment artifact.
+4. The pipeline pauses at the manual approval action.
+5. After approval, CodeDeploy provisions and configures replacement instances.
+6. Deployment hooks start the application and validate its health.
+7. CodeDeploy coordinates traffic rerouting through the ALB and completes the deployment lifecycle.
 
-| Layer | Technology / Service | Purpose |
-|---|---|---|
-| **Application** | Node.js 22 LTS, Express 5, `dotenv` | Web dashboard (`/`), `/api/info`, `/health`, `/ready` |
-| **Testing** | Node.js built-in test runner (`node --test`) | Automated HTTP endpoint & health failure tests |
-| **IaC** | Terraform (`>= 1.6.0`, AWS Provider `6.75.0`) | Modular, reproducible AWS infrastructure |
-| **Source Control** | GitHub + AWS CodeConnections | Branch workflow and event-driven pipeline trigger |
-| **CI Build** | AWS CodeBuild + `buildspec.yml` | `npm ci`, `npm test`, artifact packaging (`dist/`) |
-| **Artifact Store** | Amazon S3 (AES256, Versioning, Private) | Pipeline artifacts and versioned release archives |
-| **CD & Orchestration** | AWS CodePipeline + AWS CodeDeploy | 4-stage pipeline with manual approval and Blue-Green |
-| **Compute & Network** | VPC, Public/Private Subnets, NAT, ALB, ASG, EC2 (AL2023) | Private compute behind public ALB |
-| **Security & Ops** | IAM, Security Groups, IMDSv2, AWS SSM, CloudWatch | Least privilege, no SSH, centralized logging & alarms |
+## Technology stack
 
----
+| Area | Technologies |
+|---|---|
+| Application | Node.js 22+, Express 5 |
+| Automated tests | Node.js built-in test runner (`node --test`) |
+| Infrastructure as Code | Terraform, AWS provider |
+| Source control | GitHub, AWS CodeConnections |
+| CI/CD | AWS CodePipeline, AWS CodeBuild, AWS CodeDeploy |
+| Artifact storage | Amazon S3 |
+| Compute and networking | Amazon EC2, Auto Scaling Groups, VPC, ALB, subnets, NAT gateways |
+| Operations | IAM, security groups, AWS Systems Manager, Amazon CloudWatch |
 
-## Project Workflow & Branching Strategy
+## Repository structure
 
+```text
+.
+├── app/
+│   ├── public/              # Web dashboard assets
+│   ├── tests/               # Automated application tests
+│   ├── package.json
+│   ├── package-lock.json
+│   └── server.js            # Express application and API endpoints
+├── docs/
+│   ├── architecture.md
+│   ├── deployment-guide.md
+│   ├── implementation.md
+│   ├── rollback-guide.md
+│   └── troubleshooting.md
+├── scripts/                 # CodeDeploy lifecycle scripts
+├── terraform/               # Modular AWS infrastructure
+├── appspec.yml               # CodeDeploy application specification
+└── buildspec.yml             # CodeBuild instructions
 ```
-feature/<name>  ──(Pull Request)──▶  develop  ──(Pull Request)──▶  main  ──▶  AWS CodePipeline
-```
 
-- **`feature/*`:** Individual feature development or fixes (e.g., `feature/v2-release-banner`).
-- **`develop`:** Integration and pre-release testing branch.
-- **`main`:** Production branch monitored by AWS CodePipeline. Every merge/push to `main` triggers Source → Build → Manual Approval → Blue/Green Deploy.
-- **Recommended GitHub Branch Protection (for `main` and `develop`):**
-  - Require a pull request before merging.
-  - Prevent force-pushes and branch deletion.
-  - Require status checks / local `npm test` validation before merge.
+## Run locally
 
----
+### Prerequisites
 
-## Blue-Green Deployment Explanation
+- Node.js 22 or later
+- npm
 
-1. **Initial State (BLUE):** The ALB HTTP `:80` listener forwards production traffic to `deployvision-blue-tg`, backed by the initial Auto Scaling Group running `v1.0.0` in private subnets.
-2. **Replacement Fleet Provisioning (GREEN):** When a new release (`v2.0.0`) is approved in CodePipeline, CodeDeploy clones the existing Auto Scaling Group (`COPY_AUTO_SCALING_GROUP`) to launch fresh Amazon Linux 2023 instances.
-3. **Lifecycle Hooks Execution:** CodeDeploy runs `ApplicationStop` → `BeforeInstall` → `Install` → `AfterInstall` (`npm ci --omit=dev` + `systemd`) → `ApplicationStart` → `ValidateService` (`/health` HTTP `200`).
-4. **ALB Health Checks & Traffic Switch:** Once GREEN instances register with `deployvision-green-tg` and pass ALB `/health` checks, CodeDeploy atomically switches the ALB listener to `deployvision-green-tg`.
-5. **Graceful Termination:** After a 5-minute termination wait window (`termination_wait_time_in_minutes = 5`), CodeDeploy terminates the old BLUE fleet.
+### Install, test, and start
 
----
-
-## How to Run Locally
+From the repository root:
 
 ```powershell
-cd blue-green-cicd\app
+cd app
 npm ci
 npm test
 npm start
 ```
 
-Open `http://localhost:3000` in your browser, or test endpoints:
-- `http://localhost:3000/api/info`
-- `http://localhost:3000/health`
-- `http://localhost:3000/ready`
+Open [http://localhost:3000](http://localhost:3000).
 
----
+### Application endpoints
 
-## How to Deploy (Summary)
+| Endpoint | Purpose |
+|---|---|
+| `/` | Web dashboard |
+| `/health` | Application health check |
+| `/ready` | Readiness check |
+| `/api/info` | Application version, deployment environment, and runtime metadata |
 
-Full step-by-step instructions are in [docs/deployment-guide.md](docs/deployment-guide.md).
+## Deploy to AWS
+
+The AWS infrastructure is managed with Terraform. Review the configuration and the deployment guide before provisioning resources.
 
 ```powershell
-cd blue-green-cicd\terraform
+cd terraform
+terraform init
 terraform fmt -recursive
 terraform validate
 terraform plan
+```
+
+Review the plan carefully before applying it:
+
+```powershell
 terraform apply
 ```
 
----
+The deployment guide contains the environment-specific prerequisites, pipeline setup, release procedure, verification steps, and cleanup instructions: [Deployment guide](docs/deployment-guide.md).
 
-## Rollback Procedure (Summary)
+> **Cost notice:** AWS resources such as NAT Gateways, load balancers, EC2 instances, and data transfer can incur charges while running. Review current AWS pricing for your Region and remove resources that are no longer required. Do not run `terraform destroy` until you have confirmed which resources and artifacts need to be retained.
 
-Full instructions are in [docs/rollback-guide.md](docs/rollback-guide.md).
-- **Automatic Rollback:** Configured on `DEPLOYMENT_FAILURE` (`auto_rollback_configuration`). If `ValidateService` or ALB health checks fail on the GREEN fleet, traffic never shifts and CodeDeploy rolls back automatically.
-- **Manual Rollback:** Trigger a CodeDeploy re-deployment using the previous known-good S3 revision (`releases/deployvision-1.0.0-<sha>.zip`) or revert the commit on `main` and approve the pipeline.
+## Rollback
 
----
+The deployment group is configured for automatic rollback on deployment failure. A previous known-good release can also be redeployed, subject to the availability of its artifact and the required permissions.
 
-## Cost Considerations (~$100 Budget)
+See the [Rollback guide](docs/rollback-guide.md) for the recovery procedures and post-rollback verification steps.
 
-- **Highest fixed cost:** 2× NAT Gateways in `ap-south-1` (`~$0.09/hr` / `~$2.16/day`).
-- **ALB:** `~$0.0225/hr` (`~$0.54/day`) + minimal LCU usage.
-- **EC2 (`t3.micro`):** `~$0.0112/hr` per instance (1 instance steady state; 2 briefly during Blue/Green swap) + 16 GB `gp3` EBS.
-- **CodeBuild / CodePipeline V2 / CloudWatch:** Minimal usage falls largely within AWS Free Tier or pennies per build.
-- **Important:** Run the cleanup steps in [docs/deployment-guide.md](docs/deployment-guide.md#cleanup-after-demonstration) after completing your viva and capturing screenshots.
+## Documentation
 
----
+- [Architecture](docs/architecture.md) — infrastructure components and request/data flows
+- [Implementation walkthrough](docs/implementation.md) — application, build, and deployment implementation
+- [Deployment guide](docs/deployment-guide.md) — prerequisites, provisioning, release workflow, and cleanup
+- [Rollback guide](docs/rollback-guide.md) — automated and manual recovery procedures
+- [Troubleshooting runbook](docs/troubleshooting.md) — common operational failures and diagnostics
 
-## Documentation Index
+## Scope and limitations
 
-- [Architecture Deep Dive](docs/architecture.md)
-- [Implementation Walkthrough](docs/implementation.md)
-- [Deployment & Live Demo Guide](docs/deployment-guide.md)
-- [Rollback Guide](docs/rollback-guide.md)
-- [Troubleshooting Runbook](docs/troubleshooting.md)
-- [Viva Preparation Guide (30 Topics + 110 Questions)](docs/viva-preparation.md)
+This repository is a project implementation and demonstration of AWS CI/CD and Blue-Green deployment patterns. Production adoption should additionally include environment-specific controls such as HTTPS/TLS, stronger governance and branch protection, centralized secrets management, remote and locked Terraform state, cost monitoring, and security review.
 
----
-
-## Screenshots & Evidence Checklist (To Capture From AWS Console)
-
-Capture and attach these screenshots from your live AWS Console during demonstration:
-
-- [ ] **GitHub Repository:** `feature/*`, `develop`, and `main` branches + merged Pull Requests.
-- [ ] **VPC & Subnets:** `DeployVision-vpc` (`10.20.0.0/16`), 2 public + 2 private subnets, 2 NAT Gateways.
-- [ ] **S3 Artifact Bucket:** `deployvision-artifacts-...` showing versioning enabled, AES256 encryption, public access blocked, and stored release zip.
-- [ ] **CodeBuild:** Successful build run (`npm test` passed) + failed build run (intentional test failure) + CloudWatch build logs.
-- [ ] **CodePipeline:** 4-stage pipeline (`Source` → `Build` → `Approval` → `Deploy`) paused at Manual Approval, rejected run, and approved run.
-- [ ] **ALB & Target Groups:** `deployvision-blue-tg` and `deployvision-green-tg` healthy targets + listener switching target group.
-- [ ] **CodeDeploy:** Deployment details showing Blue/Green provisioning, lifecycle events (`ApplicationStop` → `ValidateService`), traffic shift, and deployment history.
-- [ ] **Live Browser Output:** Dashboard showing `BLUE v1.0.0`, then `GREEN v2.0.0` (with new EC2 instance host), and finally restored `v1.0.0` after rollback.
-- [ ] **CloudWatch:** Application log group (`/deployvision/development/application`), CodeBuild log group, and CloudWatch alarms.
-
----
-
-## Future Enhancements
-
-- HTTPS/TLS termination on ALB using AWS Certificate Manager (ACM) and Route 53 custom domain.
-- Canary or Linear traffic shifting (e.g., `CodeDeployDefault.EC2Canary10Percent5Minutes`) for progressive delivery.
-- Remote Terraform state backend using S3 + DynamoDB state locking for team collaboration.
-- Containerization migration path using Amazon ECS (Fargate) with CodeDeploy Blue/Green.
