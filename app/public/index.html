@@ -1,168 +1,143 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DeployVision | Deployment Dashboard</title>
-  <link rel="stylesheet" href="/style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b1020" />
+  <title>DeployVision | Release Control Center | Latest Version </title>
+  <link rel="stylesheet" href="/style.css" />
 </head>
-
 <body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="DeployVision home">
+        <span class="brand-mark">D</span>
+        <span><strong>DeployVision</strong><small>RELEASE CONTROL CENTER</small></span>
+      </a>
+      <div class="topbar-right"><span class="live-dot"></span><span id="connection-label">CONNECTING TO AWS</span><span class="divider"></span><span class="topbar-region">ap-south-1</span></div>
+    </header>
 
-  <header class="navbar">
-    <div class="brand">
-      <span class="brand-icon">D</span>
-      <span>DeployVision</span>
-    </div>
-    <span class="live-indicator">● SYSTEM ONLINE</span>
-  </header>
+    <main>
+      <section class="intro">
+        <div>
+          <p class="kicker">APPLICATION DELIVERY PLATFORM</p>
+          <h1>Deployment overview</h1>
+          <p class="intro-copy">A live view of the application currently receiving traffic through your Application Load Balancer.</p>
+        </div>
+        <button class="refresh-btn" id="refresh-button" type="button"><span aria-hidden="true">↻</span> Refresh status</button>
+      </section>
 
-  <main class="container">
+      <section class="release-panel" id="release-panel">
+        <div class="release-main">
+          <div class="release-topline"><span class="eyebrow">ACTIVE RELEASE</span><span class="live-pill"><span class="live-dot"></span><span id="overall-status">CHECKING</span></span></div>
+          <div class="release-name"><h2 id="environment">Loading</h2><span class="version-chip" id="version">Version --</span></div>
+          <p class="release-caption" id="release-caption">Reading deployment metadata from the running application…</p>
+        </div>
+        <div class="release-side"><div class="side-label">APPLICATION</div><div class="side-value">DeployVision</div><div class="side-label second">DEPLOYMENT MODE</div><div class="side-value">Blue / Green</div></div>
+      </section>
 
-    <section class="hero">
-      <p class="eyebrow">DEVOPS CONTROL CENTER</p>
-      <h1>Deployment Overview</h1>
-      <p class="subtitle">
-        Monitor application health, deployment versions
-        and infrastructure release status.
-      </p>
-    </section>
+      <section class="section-heading"><div><p class="kicker">LIVE TELEMETRY</p><h2>Runtime status</h2></div><span class="updated" id="last-updated">Waiting for first check</span></section>
+      <section class="metric-grid">
+        <article class="metric-card"><div class="metric-head"><span>Application health</span><span class="metric-icon green-icon">♥</span></div><strong id="health-value">Checking</strong><small id="health-detail">GET /health</small></article>
+        <article class="metric-card"><div class="metric-head"><span>Readiness</span><span class="metric-icon blue-icon">✓</span></div><strong id="ready-value">Checking</strong><small id="ready-detail">GET /ready</small></article>
+        <article class="metric-card"><div class="metric-head"><span>Release version</span><span class="metric-icon purple-icon">⌘</span></div><strong id="version-value">--</strong><small>From /api/info</small></article>
+        <article class="metric-card"><div class="metric-head"><span>Environment</span><span class="metric-icon amber-icon">◈</span></div><strong id="environment-value">--</strong><small>Active application instance</small></article>
+      </section>
 
-    <section class="status-card">
+      <section class="lower-grid">
+        <article class="panel details-panel">
+          <div class="panel-heading"><div><p class="kicker">INSTANCE METADATA</p><h2>Deployment details</h2></div><span class="panel-symbol">▤</span></div>
+          <div class="detail-list">
+            <div class="detail-row"><span>Git commit</span><strong id="commit">--</strong></div>
+            <div class="detail-row"><span>EC2 hostname</span><strong id="hostname">--</strong></div>
+            <div class="detail-row"><span>Deployed at</span><strong id="deployed-at">--</strong></div>
+            <div class="detail-row"><span>Application status</span><strong id="runtime-status">Waiting</strong></div>
+          </div>
+        </article>
+        <article class="panel workflow-panel">
+          <div class="panel-heading"><div><p class="kicker">DELIVERY WORKFLOW</p><h2>CI/CD process</h2></div><span class="panel-symbol">⇢</span></div>
+          <div class="workflow-list">
+            <div class="workflow-step"><span class="step-number">01</span><div><strong>Source control</strong><small>GitHub repository and branches</small></div><span class="step-state">DESIGN</span></div>
+            <div class="workflow-step"><span class="step-number">02</span><div><strong>Build &amp; test</strong><small>AWS CodeBuild and unit tests</small></div><span class="step-state">DESIGN</span></div>
+            <div class="workflow-step"><span class="step-number">03</span><div><strong>Manual approval</strong><small>Production release gate</small></div><span class="step-state">DESIGN</span></div>
+            <div class="workflow-step"><span class="step-number">04</span><div><strong>Blue / Green release</strong><small>CodeDeploy and ALB traffic shift</small></div><span class="step-state">DESIGN</span></div>
+          </div>
+          <p class="workflow-note">Workflow stages describe the project architecture. Their execution status is not reported by this application.</p>
+        </article>
+      </section>
 
-      <div>
-        <p class="label">CURRENT DEPLOYMENT</p>
-        <h2 id="environment">Loading...</h2>
-        <p id="version">Loading version...</p>
-      </div>
-
-      <div class="status-badge" id="status">
-        CHECKING
-      </div>
-
-    </section>
-
-    <section class="metrics">
-
-      <div class="metric-card">
-        <p>Application</p>
-        <h3>DeployVision</h3>
-      </div>
-
-      <div class="metric-card">
-        <p>Application Version</p>
-        <h3 id="version-metric">--</h3>
-      </div>
-
-      <div class="metric-card">
-        <p>Environment</p>
-        <h3 id="environment-metric">--</h3>
-      </div>
-
-    </section>
-
-    <section class="details-card">
-
-      <h2>Deployment Information</h2>
-
-      <div class="detail-row">
-        <span>Git Commit</span>
-        <strong id="commit">--</strong>
-      </div>
-
-      <div class="detail-row">
-        <span>Instance Host</span>
-        <strong id="hostname">--</strong>
-      </div>
-
-      <div class="detail-row">
-        <span>Deployment Time</span>
-        <strong id="deployed-at">--</strong>
-      </div>
-
-      <div class="detail-row">
-        <span>Health Status</span>
-        <strong id="health">Checking...</strong>
-      </div>
-
-    </section>
-
-    <footer>
-      <p>DeployVision · Automated Blue-Green CI/CD Platform</p>
-      <p>Powered by AWS | Built with Node.js and Express</p>
-    </footer>
-
-  </main>
+      <section class="endpoint-bar"><div><p class="kicker">SERVICE ENDPOINTS</p><strong>Application checks</strong></div><div class="endpoint-links"><a href="/health" target="_blank" rel="noreferrer">Health API ↗</a><a href="/ready" target="_blank" rel="noreferrer">Readiness API ↗</a><a href="/api/info" target="_blank" rel="noreferrer">Runtime info ↗</a></div></section>
+    </main>
+    <footer><span>DeployVision <span class="footer-muted">· AWS Blue-Green CI/CD demonstration</span></span><span>Auto-refresh every 15 seconds</span></footer>
+  </div>
 
   <script>
-    async function loadDashboard() {
+    const byId = (id) => document.getElementById(id);
+    const setText = (id, value) => { byId(id).textContent = value ?? '--'; };
+    const setState = (id, value, good) => {
+      const node = byId(id);
+      node.textContent = value;
+      node.classList.toggle('good', Boolean(good));
+      node.classList.toggle('bad', !good);
+    };
+    function formatDate(value) {
+      if (!value) return 'Not provided';
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+    }
+    async function checkEndpoint(path) {
       try {
-        const [infoResponse, healthResponse] =
-          await Promise.all([
-            fetch("/api/info"),
-            fetch("/health")
-          ]);
-
-        const info = await infoResponse.json();
-
-        const health = await healthResponse.json();
-
-        const envName = (info.environment || "BLUE").toUpperCase();
-        const isGreen = envName === "GREEN";
-
-        const statusCard = document.querySelector(".status-card");
-        const brandIcon = document.querySelector(".brand-icon");
-        if (statusCard) {
-          statusCard.classList.toggle("green", isGreen);
-        }
-        if (brandIcon) {
-          brandIcon.classList.toggle("green", isGreen);
-        }
-
-        document.getElementById("environment").textContent =
-          envName;
-
-        document.getElementById("version").textContent =
-          "Version " + info.version;
-
-        document.getElementById("version-metric").textContent =
-          info.version;
-
-        document.getElementById("environment-metric").textContent =
-          envName;
-
-        document.getElementById("commit").textContent =
-          info.commit;
-
-        document.getElementById("hostname").textContent =
-          info.hostname || "--";
-
-        document.getElementById("deployed-at").textContent =
-          new Date(info.deployedAt).toLocaleString();
-
-        document.getElementById("health").textContent =
-          health.status.toUpperCase();
-
-        const status = document.getElementById("status");
-
-        status.textContent =
-          health.status === "healthy" ? "HEALTHY" : "UNHEALTHY";
-
-        status.className =
-          "status-badge " +
-          (health.status === "healthy" ? "healthy" : "unhealthy");
-
+        const response = await fetch(path, { cache: 'no-store' });
+        const data = await response.json();
+        return { ok: response.ok, data };
       } catch (error) {
-        document.getElementById("status").textContent =
-          "CONNECTION ERROR";
+        return { ok: false, data: null, error };
       }
     }
+    async function loadDashboard() {
+      const button = byId('refresh-button');
+      button.disabled = true;
+      try {
+        const [infoResult, healthResult, readyResult] = await Promise.all([
+          checkEndpoint('/api/info'), checkEndpoint('/health'), checkEndpoint('/ready')
+        ]);
+        const info = infoResult.data || {};
+        const health = healthResult.data || {};
+        const ready = readyResult.data || {};
+        const env = String(info.environment || 'UNKNOWN').toUpperCase();
+        const healthy = healthResult.ok && health.status === 'healthy';
+        const isReady = readyResult.ok && ready.status === 'ready';
+        const allConnected = infoResult.ok && healthResult.ok && readyResult.ok;
 
+        byId('release-panel').classList.toggle('green', env === 'GREEN');
+        setText('environment', env);
+        setText('version', `Version ${info.version || '--'}`);
+        setText('release-caption', healthy ? 'The application health endpoint is responding successfully.' : 'The application health check is not currently passing.');
+        setText('environment-value', env);
+        setText('version-value', info.version || '--');
+        setText('commit', info.commit || 'Not provided');
+        setText('hostname', info.hostname || 'Not provided');
+        setText('deployed-at', formatDate(info.deployedAt));
+        setText('runtime-status', info.status || 'Unknown');
+        setState('health-value', health.status || 'Unavailable', healthy);
+        setText('health-detail', healthy ? 'GET /health · HTTP 200' : 'GET /health · check failed');
+        setState('ready-value', ready.status || 'Unavailable', isReady);
+        setText('ready-detail', isReady ? 'GET /ready · HTTP 200' : 'GET /ready · check failed');
+        setText('overall-status', allConnected && healthy && isReady ? 'SYSTEM OPERATIONAL' : 'CHECK REQUIRED');
+        setText('connection-label', allConnected ? 'LIVE CONNECTION' : 'CONNECTION ISSUE');
+        byId('connection-label').classList.toggle('connection-error', !allConnected);
+        setText('last-updated', `Last checked ${new Date().toLocaleTimeString()}`);
+      } catch (error) {
+        setText('overall-status', 'CONNECTION ERROR');
+        setText('connection-label', 'API UNAVAILABLE');
+        setText('release-caption', 'Unable to retrieve application telemetry. Check the service endpoints.');
+      } finally {
+        button.disabled = false;
+      }
+    }
+    byId('refresh-button').addEventListener('click', loadDashboard);
     loadDashboard();
-
-    setInterval(loadDashboard, 10000);
+    setInterval(loadDashboard, 15000);
   </script>
-
 </body>
 </html>
